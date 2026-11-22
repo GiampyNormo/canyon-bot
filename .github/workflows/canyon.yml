@@ -1,0 +1,49 @@
+name: Canyon stock check
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"   # ogni 10 minuti (GitHub può ritardare)
+  workflow_dispatch:
+    inputs:
+      test:
+        description: "Invia solo una notifica di prova"
+        type: boolean
+        default: false
+
+concurrency:
+  group: canyon
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Installa dipendenze
+        run: pip install --quiet curl_cffi requests
+
+      - name: Recupera stato precedente
+        uses: actions/cache/restore@v4
+        with:
+          path: .canyon_state.json
+          key: canyon-state-${{ github.run_id }}
+          restore-keys: canyon-state-
+
+      - name: Controlla disponibilità
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python canyon_watch.py ${{ inputs.test && '--test' || '' }}
+
+      - name: Salva stato
+        if: always() && hashFiles('.canyon_state.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: .canyon_state.json
+          key: canyon-state-${{ github.run_id }}
