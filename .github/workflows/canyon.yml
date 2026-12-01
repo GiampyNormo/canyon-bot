@@ -2,7 +2,7 @@ name: Canyon stock check
 
 on:
   schedule:
-    - cron: "*/10 * * * *"   # ogni 10 minuti (GitHub può ritardare)
+    - cron: "3,13,23,33,43,53 * * * *"   # ogni 10 min, fuori dai minuti di punta
   workflow_dispatch:
     inputs:
       test:
