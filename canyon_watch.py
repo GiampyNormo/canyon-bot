@@ -102,14 +102,30 @@ def find_option(page_html: str, value: str, need_url: bool = True):
     return None
 
 
-def check() -> bool:
-    """True se la configurazione è disponibile, False se è barrata."""
+NAMES = {"R133_P03": "colore Glacier", "L": "telaio L",
+         "AEROSHIELD": "cockpit AeroShield", "UNISIZE": "estensioni Adjustable",
+         "L/XL": "cockpit L/XL"}
+
+
+def is_disabled(opt: dict) -> bool:
+    return "is-disabled" in opt.get("class", "").split()
+
+
+def check():
+    """Restituisce (disponibile, elenco delle parti esaurite).
+
+    Disponibile solo se OGNI scelta del percorso (colore, taglia telaio,
+    cockpit) è selezionabile, non solo l'ultima.
+    """
     page = fetch_step(STEP_URL)
+    missing = []
     for value in PATH:
         opt = find_option(page, value)
         if not opt:
             seen = sorted({a["data-option-value"] for a in options(page)})
             raise RuntimeError(f"opzione '{value}' non trovata (viste: {seen[:25]})")
+        if is_disabled(opt):
+            missing.append(NAMES.get(value, value))
         url = urllib.parse.urljoin(BASE, opt["data-selection-url"])
         time.sleep(1)  # gentile col server
         page = fetch_step(url)
@@ -117,7 +133,9 @@ def check() -> bool:
     target = find_option(page, TARGET, need_url=False)
     if not target:
         raise RuntimeError(f"opzione cockpit '{TARGET}' non trovata")
-    return "is-disabled" not in target.get("class", "").split()
+    if is_disabled(target):
+        missing.append(NAMES.get(TARGET, TARGET))
+    return (not missing), missing
 
 
 # ----------------------------------------------------------------------------
@@ -169,7 +187,7 @@ def main():
     state = load_state()
     now = time.strftime("%Y-%m-%d %H:%M:%S")
     try:
-        available = check()
+        available, missing = check()
     except Exception as e:  # noqa: BLE001
         state["errors"] = state.get("errors", 0) + 1
         print(f"{now} ERRORE ({state['errors']}): {e}")
@@ -180,13 +198,15 @@ def main():
         return
 
     state["errors"] = 0
-    print(f"{now} {'DISPONIBILE' if available else 'non disponibile'}")
+    why = "" if available else " (esaurito: " + ", ".join(missing) + ")"
+    print(f"{now} {'DISPONIBILE' if available else 'non disponibile'}{why}")
 
     if available and not state.get("available"):
         notify("🚴 Speedmax disponibile!",
                f"{LABEL} è di nuovo ordinabile.\n{PRODUCT_URL}")
     elif not available and state.get("available"):
-        notify("Speedmax di nuovo esaurita", f"{LABEL} non è più disponibile.")
+        notify("Speedmax di nuovo esaurita",
+               f"{LABEL} non è più disponibile{why}.")
 
     state["available"] = available
     STATE_FILE.write_text(json.dumps(state))
